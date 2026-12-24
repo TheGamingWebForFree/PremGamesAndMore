@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "regions": [
+    "fra1"
+  ],
+  "builds": [
+    {
+      "src": "live.js",
+      "use": "@vercel/node",
+      "config": {
+        "maxDuration": 300
+      }
+    },
+    {
+      "src": "**/*.{html,txt,png,jpg,jpeg,gif,svg,webp,ico,css,xml,pdf,mp3,mp4,woff2,webmanifest}",
+      "use": "@vercel/static"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/",
+      "dest": "/index.html"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/api/(live|players)",
+      "dest": "/live.js"
+    }
+  ]
+}

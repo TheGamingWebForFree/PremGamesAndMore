@@ -54,6 +54,7 @@ button{cursor:pointer;border:0;background:none}
 .n{text-align:center;font:700 18px/1.1 var(--f)}.n small{display:block;font:500 12px/1.2 system-ui,sans-serif;color:var(--soft)}
 .none{padding:34px 16px;text-align:center;color:var(--soft);border:1px dashed var(--line);border-radius:16px}
 .mine{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:12px 16px;border-radius:16px;background:rgba(255,210,63,.09);border:1px solid rgba(255,210,63,.4)}.mine div{flex:1 1 220px}.mine b{font:700 20px/1.2 var(--f)}.mine p{margin:0;font-size:14.5px;color:var(--soft)}
+.nodb{margin-bottom:12px;padding:12px 16px;border-radius:16px;background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.45);font-size:14.5px;line-height:1.45;color:#dbeafe}.nodb.hidden{display:none}
 .sw{display:inline-flex;align-items:center;gap:10px;min-height:44px;font:700 17px/1 var(--f)}.sw i{width:46px;height:26px;border-radius:13px;background:#3a4360;position:relative;transition:background .2s;flex:none}.sw i::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s}.sw[aria-checked=true] i{background:#22c55e}.sw[aria-checked=true] i::after{transform:translateX(20px)}.sw:disabled{opacity:.5}
 .prof{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;padding:16px;border-radius:20px;background:var(--card);border:1px solid var(--line)}
 .p-top{display:flex;gap:14px;align-items:center}.p-top .av{width:62px;height:72px;font-size:25px;flex:none}.p-top h2{margin:0;font:800 italic 30px/1.05 var(--f);overflow-wrap:anywhere}.p-top .id{padding:4px 0;color:var(--acc)}
@@ -97,6 +98,7 @@ button{cursor:pointer;border:0;background:none}
     <div class="tabs" id="tabs"><button data-f="all" class="sel">All</button><button data-f="on">Online</button><button data-f="day">Online today</button><button data-f="new">New</button></div>
     <select id="sort" aria-label="Sort by"><option value="t">Last online</option><option value="f">Newest account</option><option value="lv">Level</option><option value="w">Wins</option><option value="g">Matches</option><option value="r">Team rating</option><option value="m">Play time</option><option value="n">Name</option></select>
   </div>
+  <div id="nodb" class="nodb hidden"><b>You see everybody who plays right now.</b> So that accounts and activity also stay after a quiet hour, connect a free database once: Vercel → your project → <b>Storage</b> → Create → <b>Upstash for Redis</b> → connect it, then Deployments → ⋯ → Redeploy.</div>
   <div id="mine"></div>
   <div class="cols"><div class="list first" id="list"></div><aside class="prof" id="prof" aria-label="Player profile"></aside></div>
 </main>
@@ -104,7 +106,7 @@ button{cursor:pointer;border:0;background:none}
 {
   const $ = (i) => document.getElementById(i);
   const COLS = ['#4f7bff', '#e11d48', '#16a34a', '#f59e0b', '#a855f7', '#06b6d4', '#f97316', '#64748b', '#ec4899', '#facc15'];
-  const ONLINE = 200; // seconds since the last sign of life
+  const ONLINE = 100; // seconds since the last sign of life
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const box = (k, v) => { for (const st of [localStorage, sessionStorage]) try { if (v === undefined) { const x = st.getItem(k); if (x) return x; } else st.removeItem(k); } catch (e) { /* storage blocked */ } return ''; };
   let key = box('wtp-admin-key'), now = 0, players = [], filter = 'all', timer = 0, sure = '', cur = '', prof = null, ptimer = 0;
@@ -118,14 +120,13 @@ button{cursor:pointer;border:0;background:none}
   const midnight = () => { const d = new Date(now * 1000); d.setHours(0, 0, 0, 0); return d / 1000; };
 
   async function api(body) {
-    const r = await fetch('api/players', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': encodeURIComponent(key) }, body: JSON.stringify(body) });
+    const r = await fetch('api/live', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': encodeURIComponent(key) }, body: JSON.stringify(body) });
     let j = {}; try { j = await r.json(); } catch (e) { /* no function there */ }
     return { status: r.status, ...j };
   }
   const HELP = {
     'setup-key': '<b>One step is missing: your password.</b><ol><li>Open your project on Vercel → Settings → Environment Variables.</li><li>Add the name <b>ADMIN_KEY</b> and as value a password you make up (at least 12 characters).</li><li>Deployments → ⋯ → Redeploy.</li></ol>',
-    'setup-db': '<b>One step is missing: the database.</b><ol><li>Open your project on Vercel → Storage.</li><li>Create a database → Upstash for Redis → free plan, and connect it to this project.</li><li>Deployments → ⋯ → Redeploy.</li></ol>',
-    none: '<b>The server part is not online yet.</b> Upload the folder <b>api</b> to your GitHub repo too, then wait a minute.',
+    none: '<b>The server part is not online yet.</b> Upload the files <b>live.js</b> and <b>vercel.json</b> to your GitHub repo too, then wait a minute.',
   };
   function showLogin(msg, help) {
     clearInterval(timer); $('main').classList.add('hidden'); $('login').classList.remove('hidden');
@@ -142,7 +143,7 @@ button{cursor:pointer;border:0;background:none}
       else if (first) showLogin('The database did not answer. Try again.');
       return false;
     }
-    now = j.now; players = j.players; draw(first); return true;
+    now = j.now; players = j.players; $('nodb').classList.toggle('hidden', j.db !== false); draw(first); return true;
   }
   function draw(first) {
     const day = midnight(), c = { on: players.filter(on).length, all: players.length, day: players.filter((p) => p.t >= day).length, nw: players.filter((p) => p.f >= day).length, wk: players.filter((p) => now - p.t < 7 * 86400).length };
@@ -245,7 +246,9 @@ button{cursor:pointer;border:0;background:none}
   $('list').addEventListener('click', (e) => { const r = e.target.closest('[data-id]'); if (r) show(r.dataset.id); });
   $('mine').addEventListener('click', async (e) => {
     const b = e.target.closest('#dev'); if (!b) return;
-    b.disabled = true; await api({ admin: 'dev', id: myId, on: b.getAttribute('aria-checked') !== 'true' }); await load(false); if (cur === myId) loadProf();
+    b.disabled = true; const j = await api({ admin: 'dev', id: myId, on: b.getAttribute('aria-checked') !== 'true' });
+    try { if (j.tok) localStorage.setItem('wtp-dev', j.tok); else if (j.ok) localStorage.removeItem('wtp-dev'); } catch (x) { /* no storage */ }
+    await load(false); if (cur === myId) loadProf();
   });
   $('prof').addEventListener('click', async (e) => {
     const c = e.target.closest('[data-copy]');
